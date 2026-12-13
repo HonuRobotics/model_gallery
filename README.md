@@ -56,6 +56,8 @@ gz sim -r abe_static.sdf
 
 The world opens on the view of `docs/abe/reference/abe_recovery_bow_small.jpg`; `docs/abe/gazebo/startup_view.png` shows what to expect.
 
-## Reference photographs
+## License
 
-The photographs under `docs/*/reference` are third-party material kept for the modeler. They are not covered by this repository's license and have to be cleared or removed before the repository is published.
+Apache-2.0, copyright 2026 Honu Robotics; see `LICENSE` and `NOTICE`.
+
+The photographs under `docs/*/reference` and the Woods Hole Oceanographic Institution emblem are third-party material. They are not covered by this repository's license and remain the property of their owners; `NOTICE` has the details.
