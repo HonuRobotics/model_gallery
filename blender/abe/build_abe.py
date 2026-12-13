@@ -129,6 +129,10 @@ def make_material(name):
     bsdf.inputs["Base Color"].default_value = (*[srgb_to_linear(c) for c in rgb], 1.0)
     bsdf.inputs["Metallic"].default_value = metallic
     bsdf.inputs["Roughness"].default_value = roughness
+    # The same values for Blender's Solid viewport shading, which does not read the node tree.
+    mat.diffuse_color = (*[srgb_to_linear(c) for c in rgb], 1.0)
+    mat.metallic = metallic
+    mat.roughness = roughness
     return mat
 
 
@@ -717,6 +721,17 @@ def main():
     for o in (hull, prop_cw, prop_ccw):
         dims = o.dimensions
         print("PART", o.name, "tris", sum(len(pl.vertices) - 2 for pl in o.data.polygons), "size(blender xyz)", [round(v, 3) for v in dims])
+    # Open showing the materials: Material Preview in every 3D view, and material colors if someone switches to Solid.
+    n_views = 0
+    for screen in bpy.data.screens:
+        for area in screen.areas:
+            if area.type == "VIEW_3D":
+                for space in area.spaces:
+                    if space.type == "VIEW_3D":
+                        space.shading.type = "MATERIAL"
+                        space.shading.color_type = "MATERIAL"
+                        n_views += 1
+    print("VIEWS set to material preview:", n_views)
     bpy.ops.wm.save_as_mainfile(filepath=os.path.join(HERE, "abe.blend"))
 
 
