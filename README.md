@@ -1,4 +1,4 @@
-# maritime_gallery
+# model_gallery
 
 Visual models of ocean vehicles, generated with Claude and Blender and delivered as glTF for ROS 2 and Gazebo.
 
