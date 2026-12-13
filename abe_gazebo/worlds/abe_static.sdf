@@ -2,7 +2,7 @@
 <!-- ABE as a static model, for looking at. No physics of interest, no water, no plugins beyond the scene. Run it directly, no ROS: gz sim abe_static.sdf -->
 <sdf version="1.9">
   <world name="abe_static">
-    <!-- GUI layout: the stock gz sim panels (a world <gui> block replaces the client default, so the full set is spelled out) with the startup camera off the starboard quarter, the view of docs/abe/reference/abe_hanging_starboard_quarter.jpg. -->
+    <!-- GUI layout: the stock gz sim panels (a world <gui> block replaces the client default, so the full set is spelled out) with the startup camera off the port bow and above, the view of docs/abe/reference/abe_recovery_bow_small.jpg. -->
     <gui fullscreen="0">
       <plugin filename="MinimalScene" name="3D View">
         <gz-gui>
@@ -12,7 +12,7 @@
         </gz-gui>
         <engine>ogre2</engine>
         <scene>scene</scene>
-        <camera_pose>-2.73 -2.99 1.30 0 -0.05 0.831</camera_pose>
+        <camera_pose>1.68 1.41 2.17 0 0.297 -2.443</camera_pose>
       </plugin>
       <plugin filename="EntityContextMenuPlugin" name="Entity context menu">
         <gz-gui>

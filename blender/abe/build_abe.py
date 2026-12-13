@@ -97,7 +97,7 @@ SANS_BOLD = "/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf"
 MATERIALS = {
     "pod_paint":      ((0.72, 0.04, 0.04), 0.0, 0.14),
     "hull_paint":     ((0.93, 0.93, 0.90), 0.0, 0.35),
-    "aluminum":       ((0.78, 0.78, 0.76), 0.95, 0.45),   # bare metal; below 1.0 so the exporter writes the factor instead of leaving the default
+    "aluminum":       ((0.78, 0.78, 0.76), 0.25, 0.45),   # bare metal, but mostly non-metallic on purpose: Gazebo has no environment reflections, so a fully metallic surface renders black there
     "black_trim":     ((0.03, 0.03, 0.03), 0.0, 0.55),
     "keel_fairing":   ((0.74, 0.70, 0.36), 0.0, 0.60),
     "nose_dome":      ((0.60, 0.76, 0.82), 0.0, 0.10),
