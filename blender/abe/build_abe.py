@@ -79,10 +79,10 @@ TUNNEL_XS, TUNNEL_R = (0.26, -0.24), 0.11   # the two vertical thruster tunnels 
 BAY_X0, BAY_X1 = 0.24, -0.20         # the open bay amidships in the lower hull
 BAY_J = 7              # how many segments down from the widest point the bay opening reaches
 
-SEAM_W = 0.007         # width of a seam between skin panels
+SEAM_W = 0.005         # width of a seam between skin panels
 SEAM_OFF = 0.002       # seams stand off the skin by this much, under the lettering
 LH_SEAMS = (0.95, 0.42, -0.42)       # stations of the joints around the lower hull
-POD_SEAMS = (0.28, -0.45)            # stations of the joints around each pod
+STICKER_R = 0.075      # radius of the WHOI sticker on each pod
 
 SKIN = 0.004           # how far a painted patch stands off the surface under it
 
@@ -93,7 +93,7 @@ SANS_BOLD = "/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf"
 
 # name: (base color RGB in sRGB 0..1, metallic, roughness)
 MATERIALS = {
-    "pod_paint":      ((0.72, 0.04, 0.04), 0.0, 0.30),
+    "pod_paint":      ((0.72, 0.04, 0.04), 0.0, 0.14),
     "hull_paint":     ((0.93, 0.93, 0.90), 0.0, 0.35),
     "aluminum":       ((0.78, 0.78, 0.76), 0.95, 0.45),   # bare metal; below 1.0 so the exporter writes the factor instead of leaving the default
     "black_trim":     ((0.03, 0.03, 0.03), 0.0, 0.55),
@@ -101,11 +101,16 @@ MATERIALS = {
     "nose_dome":      ((0.60, 0.76, 0.82), 0.0, 0.10),
     "hub_gray":       ((0.45, 0.46, 0.47), 0.0, 0.50),
     "marking_white":  ((0.95, 0.95, 0.95), 0.0, 0.50),
-    "marking_yellow": ((0.90, 0.72, 0.10), 0.0, 0.50),
+    "whoi_sticker":   ((0.91, 0.73, 0.12), 0.0, 0.45),
     "propeller":      ((0.04, 0.04, 0.04), 0.0, 0.40),
     "housing":        ((0.66, 0.70, 0.22), 0.0, 0.45),
     "bay_liner":      ((0.10, 0.11, 0.12), 0.0, 0.80),
-    "seam":           ((0.16, 0.15, 0.15), 0.0, 0.70),
+    "seam":           ((0.74, 0.74, 0.72), 0.0, 0.60),
+}
+
+# Materials whose base color comes from an image, relative to this script. The color in MATERIALS is then only what Blender's Solid view shows.
+TEXTURES = {
+    "whoi_sticker": "textures/whoi_sticker.png",
 }
 
 
@@ -126,7 +131,16 @@ def make_material(name):
     mat = bpy.data.materials.new(name)
     mat.use_nodes = True
     bsdf = next(n for n in mat.node_tree.nodes if n.type == "BSDF_PRINCIPLED")
-    bsdf.inputs["Base Color"].default_value = (*[srgb_to_linear(c) for c in rgb], 1.0)
+    if name in TEXTURES:
+        img = bpy.data.images.load(os.path.join(HERE, TEXTURES[name]))
+        img.name = "Albedo-" + name
+        img.pack()
+        tex = mat.node_tree.nodes.new("ShaderNodeTexImage")
+        tex.image = img
+        tex.extension = "EXTEND"
+        mat.node_tree.links.new(tex.outputs["Color"], bsdf.inputs["Base Color"])
+    else:
+        bsdf.inputs["Base Color"].default_value = (*[srgb_to_linear(c) for c in rgb], 1.0)
     bsdf.inputs["Metallic"].default_value = metallic
     bsdf.inputs["Roughness"].default_value = roughness
     # The same values for Blender's Solid viewport shading, which does not read the node tree.
@@ -143,6 +157,9 @@ class Part:
         self.name = name
         self.bm = bmesh.new()
         self.mats = []
+        # Texture coordinates for the few textured patches, carried on the vertices until the UV map exists.
+        self.su = self.bm.verts.layers.float.new("su")
+        self.sv = self.bm.verts.layers.float.new("sv")
 
     def mat(self, name):
         if name not in self.mats:
@@ -301,12 +318,19 @@ class Part:
             self.face([(*r0, zt), (*r1, zt), (*r1, zb), (*r0, zb)], material, ((r0[0] + r1[0]) / 2 - cx, (r0[1] + r1[1]) / 2 - cy, 0))
             self.face([(*c0, zt), (*c1, zt), (*c1, zb), (*c0, zb)], hole_material, (-(c0[0] + c1[0]) / 2 + cx, -(c0[1] + c1[1]) / 2 + cy, 0))
 
-    def patch(self, surface, u_range, v_range, material, nu=24, nv=12, outward=None):
-        """A painted patch: surface(u, v) -> point, skinned over a grid and wound to face outward(point)."""
+    def patch(self, surface, u_range, v_range, material, nu=24, nv=12, outward=None, uv=None):
+        """A painted patch: surface(u, v) -> point, skinned over a grid and wound to face outward(point). uv(u, v), if given, is its texture coordinate."""
         rows = []
         for i in range(nu + 1):
             u = u_range[0] + (u_range[1] - u_range[0]) * i / nu
-            rows.append([self.bm.verts.new(surface(u, v_range[0] + (v_range[1] - v_range[0]) * j / nv)) for j in range(nv + 1)])
+            row = []
+            for j in range(nv + 1):
+                v = v_range[0] + (v_range[1] - v_range[0]) * j / nv
+                vert = self.bm.verts.new(surface(u, v))
+                if uv:
+                    vert[self.su], vert[self.sv] = uv(u, v)
+                row.append(vert)
+            rows.append(row)
         faces = self._faces(rows, material, closed_u=False)
         self.bm.normal_update()
         for f in faces:
@@ -389,6 +413,22 @@ class Part:
         bpy.ops.mesh.select_all(action="SELECT")
         bpy.ops.uv.smart_project(angle_limit=math.radians(66), island_margin=0.002)
         bpy.ops.object.mode_set(mode="OBJECT")
+        # Textured patches get the coordinates they were built with in place of the projected ones.
+        textured = {i for i, m in enumerate(self.mats) if m in TEXTURES}
+        if textured:
+            bm = bmesh.new()
+            bm.from_mesh(mesh)
+            uvl = bm.loops.layers.uv.active
+            su, sv = bm.verts.layers.float["su"], bm.verts.layers.float["sv"]
+            for f in bm.faces:
+                if f.material_index in textured:
+                    for loop in f.loops:
+                        loop[uvl].uv = (loop.vert[su], loop.vert[sv])
+            bm.to_mesh(mesh)
+            bm.free()
+        for name in ("su", "sv"):
+            if name in mesh.attributes:
+                mesh.attributes.remove(mesh.attributes[name])
         return obj
 
 
@@ -558,23 +598,17 @@ def build_hull():
         # "NCC 1701/B" on the outboard side, near the nose.
         p.text("NCC 1701/B", SANS_BOLD, 0.075, pod_place(0.52, math.radians(-16)), "marking_white", pod_out)
 
-        # The yellow roundel above it.
-        def roundel(u, v, cy=cy, sgn=sgn):
+        # The WHOI sticker above it: the emblem on a yellow disc.
+        def sticker(u, v, cy=cy, sgn=sgn):
             x = 0.60 + u * math.cos(v)
-            ang = math.radians(12) + u * math.sin(v) / POD_R
+            ang = math.radians(13) + u * math.sin(v) / POD_R
             r = pod_radius(x) + SKIN
             return Vector((x, cy + sgn * r * math.cos(ang), POD_Z + r * math.sin(ang)))
-        p.patch(roundel, (0.0, 0.06), (0.0, 2 * math.pi), "marking_yellow", nu=3, nv=24, outward=pod_out)
 
-        # Seams where the skin panels meet: joints around the pod, and one along each side at mid height.
-        def pod_skin(u, v, cy=cy):
-            r = pod_radius(u) + SEAM_OFF
-            return Vector((u, cy + r * math.cos(v), POD_Z + r * math.sin(v)))
-        for xs_ in POD_SEAMS:
-            p.patch(pod_skin, (xs_ + SEAM_W / 2, xs_ - SEAM_W / 2), (0.0, 2 * math.pi), "seam", nu=1, nv=SEG, outward=pod_out)
-        for a0 in (0.0, math.pi):
-            da = SEAM_W / 2 / POD_R
-            p.patch(pod_skin, (POD_NOSE_X - 0.03, POD_TAIL_X + 0.14), (a0 - da, a0 + da), "seam", nu=40, nv=1, outward=pod_out)
+        def sticker_uv(u, v, sgn=sgn):
+            # The image reads left to right from outside: toward the stern on the port side, toward the bow on the starboard side.
+            return 0.5 - sgn * 0.5 * u / STICKER_R * math.cos(v), 0.5 + 0.5 * u / STICKER_R * math.sin(v)
+        p.patch(sticker, (0.0, STICKER_R), (0.0, 2 * math.pi), "whoi_sticker", nu=6, nv=32, outward=pod_out, uv=sticker_uv)
 
         # Strobe on top.
         top = POD_Z + pod_radius(0.45)
