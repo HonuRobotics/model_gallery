@@ -755,7 +755,7 @@ def main():
     for o in (hull, prop_cw, prop_ccw):
         dims = o.dimensions
         print("PART", o.name, "tris", sum(len(pl.vertices) - 2 for pl in o.data.polygons), "size(blender xyz)", [round(v, 3) for v in dims])
-    # Open showing the materials without needing a working GPU: Solid shading colored by material. Material Preview compiles shaders, which stalls on software OpenGL.
+    # Open showing the materials without needing a working GPU: Solid shading in Texture color mode. Material Preview compiles shaders, which stalls on software OpenGL.
     n_views = 0
     for screen in bpy.data.screens:
         for area in screen.areas:
@@ -763,10 +763,10 @@ def main():
                 for space in area.spaces:
                     if space.type == "VIEW_3D":
                         space.shading.type = "SOLID"
-                        space.shading.color_type = "MATERIAL"
+                        space.shading.color_type = "TEXTURE"   # image textures where a material has one, its viewport color otherwise
                         space.shading.light = "STUDIO"
                         n_views += 1
-    print("VIEWS set to solid shading with material colors:", n_views)
+    print("VIEWS set to solid shading, texture color:", n_views)
     bpy.ops.wm.save_as_mainfile(filepath=os.path.join(HERE, "abe.blend"))
 
 
