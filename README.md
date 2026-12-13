@@ -8,14 +8,15 @@ Each vehicle starts as a commission, a short YAML file that says what the vehicl
 
 | Vehicle | Package | Moving parts |
 |---|---|---|
-| ABE, the Autonomous Benthic Explorer (WHOI, 1994 to 2010) | `abe_description` | three propellers |
+| ABE, the Autonomous Benthic Explorer (WHOI, 1994 to 2010) | `abe_description`, `abe_gazebo` | three propellers |
 
 ## Layout
 
 - `commissions/` holds one commission per vehicle.
 - `blender/<vehicle>/` holds the build script, which is the authoring source, and a render script.
-- `<vehicle>_description/` is the ROS 2 package: meshes, URDF, RViz config and a display launch file.
-- `docs/<vehicle>/` holds the reference photographs and the renders.
+- `<vehicle>_description/` is the ROS 2 description package: meshes, URDF, RViz config and a display launch file.
+- `<vehicle>_gazebo/` is the Gazebo package: a static model and a world to look at it in.
+- `docs/<vehicle>/` holds the reference photographs, the renders and a Gazebo screenshot.
 
 ## Rebuilding a model
 
@@ -29,7 +30,7 @@ for part in abe_hull abe_propeller_cw abe_propeller_ccw; do
 done
 ```
 
-The script also writes `blender/abe/abe.blend`, which is not tracked, for looking at the result in Blender. `gltf-manifest` and `gltf-check` come from [gltf-robotics](https://github.com/HonuRobotics/gltf-robotics).
+The script also writes the propeller positions (`abe_description/config/propellers.yaml`), the static Gazebo model (`abe_gazebo/models/abe/model.sdf`) and `blender/abe/abe.blend`, which is not tracked, for looking at the result in Blender. It overwrites the `.glb` files, so the manifest step has to follow every build. `gltf-manifest` and `gltf-check` come from [gltf-robotics](https://github.com/HonuRobotics/gltf-robotics).
 
 Renders of the exported files, from the viewpoints of the reference photographs:
 
@@ -44,6 +45,16 @@ Inside the drydock container, after `colcon build --merge-install` from the work
 ```bash
 ros2 launch abe_description display.launch.xml
 ```
+
+## Viewing in Gazebo
+
+Inside the drydock container, after the same build:
+
+```bash
+gz sim -r abe_static.sdf
+```
+
+The world opens on the view of `docs/abe/reference/abe_recovery_bow_small.jpg`; `docs/abe/gazebo/startup_view.png` shows what to expect.
 
 ## Reference photographs
 
