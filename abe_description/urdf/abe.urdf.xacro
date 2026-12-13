@@ -1,0 +1,41 @@
+<?xml version="1.0"?>
+<!--
+  ABE, the Autonomous Benthic Explorer. Visual only: one hull link and three propellers on continuous joints. No inertia, no collision, no sensors, no Gazebo tags.
+
+  The meshes are glTF in glTF's own axes (+Y up, +Z forward). RViz on Lyrical and later rolls a glTF mesh upright as it loads, so each visual carries only the remaining yaw, rpy="0 0 pi/2". Propeller positions come from config/propellers.yaml, which blender/abe/build_abe.py writes with the meshes.
+-->
+<robot xmlns:xacro="http://ros.org/wiki/xacro" name="abe">
+
+  <xacro:property name="props" value="${xacro.load_yaml('$(find abe_description)/config/propellers.yaml')}"/>
+
+  <link name="base_link">
+    <visual>
+      <origin xyz="0 0 0" rpy="0 0 ${pi/2}"/>
+      <geometry>
+        <mesh filename="package://abe_description/meshes/abe_hull_visual.glb"/>
+      </geometry>
+    </visual>
+  </link>
+
+  <xacro:macro name="propeller" params="name">
+    <link name="propeller_${name}_link">
+      <visual>
+        <origin xyz="0 0 0" rpy="0 0 ${pi/2}"/>
+        <geometry>
+          <mesh filename="package://abe_description/meshes/abe_propeller_visual.glb"/>
+        </geometry>
+      </visual>
+    </link>
+    <joint name="propeller_${name}_joint" type="continuous">
+      <parent link="base_link"/>
+      <child link="propeller_${name}_link"/>
+      <origin xyz="${props[name]['xyz'][0]} ${props[name]['xyz'][1]} ${props[name]['xyz'][2]}" rpy="0 0 0"/>
+      <axis xyz="1 0 0"/>
+    </joint>
+  </xacro:macro>
+
+  <xacro:propeller name="lower"/>
+  <xacro:propeller name="port"/>
+  <xacro:propeller name="starboard"/>
+
+</robot>
