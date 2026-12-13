@@ -5,7 +5,8 @@
 Writes, relative to the repository root:
 
     abe_description/meshes/abe_hull_visual.glb        everything that does not move
-    abe_description/meshes/abe_propeller_visual.glb   one propeller, used three times
+    abe_description/meshes/abe_propeller_cw_visual.glb    clockwise propeller
+    abe_description/meshes/abe_propeller_ccw_visual.glb   its mirror image
     abe_description/config/propellers.yaml            where the three propellers sit on the hull
     blender/abe/abe.blend                             the scene, for looking at in Blender
 
@@ -33,15 +34,17 @@ CONFIG_DIR = os.path.join(REPO, "abe_description", "config")
 # against the published figures; see commissions/commission-abe.yaml.
 # --------------------------------------------------------------------------
 
-# Lower hull: a cylinder with a rounded nose and a tail that sweeps up to the propeller.
-LH_R = 0.23            # radius of the cylindrical section [photo]
+# Lower hull: slab-sided, deeper than it is wide, with a rounded nose and a tail that sweeps up to the propeller.
+LH_W = 0.19            # half width [photo]
+LH_H = 0.27            # half height [photo]
+LH_R = LH_W
 LH_NOSE_X = 1.25       # nose tip
 LH_NOSE_LEN = 0.30     # length of the rounded nose
-LH_DOME_LEN = 0.045    # the tinted dome at the very tip
+LH_DOME_LEN = 0.018    # the tinted dome at the very tip
 LH_TAPER_X = -0.35     # where the tail taper starts
 LH_TAIL_X = -1.15      # end of the tail cone, where the propeller hub mates
 LH_TAIL_R = 0.05
-LH_TAIL_Z = 0.15       # the tail rises: the propeller axis sits above the hull axis
+LH_TAIL_Z = 0.20       # the tail rises: the propeller axis sits above the hull axis
 
 # Upper pods: two teardrops side by side.
 POD_R = 0.267          # maximum radius: 21 in diameter (Woodford 1991)
@@ -70,9 +73,12 @@ STRUT_T = 0.05         # thickness of a main strut
 STRUT_FOOT_Y = 0.09    # where a main strut meets the lower hull
 POST_R = 0.05          # the center post
 BRACE_R = 0.028        # the diagonal braces
-BRIDGE_X0, BRIDGE_X1 = -0.20, 0.50   # the plate between the pods
+BRIDGE_X0, BRIDGE_X1 = -0.48, 0.50   # the plate between the pods
 BRIDGE_T = 0.035
-TUNNEL_X, TUNNEL_R = 0.25, 0.10      # vertical thruster tunnel through the plate
+TUNNEL_XS, TUNNEL_R = (0.26, -0.24), 0.11   # the two vertical thruster tunnels through the plate
+LATERAL_Z = 0.62       # height of the two lateral thrusters, which sit between the main struts
+BAY_X0, BAY_X1 = 0.24, -0.20         # the open bay amidships in the lower hull
+BAY_J = 7              # how many segments down from the widest point the bay opening reaches
 
 SKIN = 0.004           # how far a painted patch stands off the surface under it
 
@@ -93,6 +99,8 @@ MATERIALS = {
     "marking_white":  ((0.95, 0.95, 0.95), 0.0, 0.50),
     "marking_yellow": ((0.90, 0.72, 0.10), 0.0, 0.50),
     "propeller":      ((0.04, 0.04, 0.04), 0.0, 0.40),
+    "housing":        ((0.66, 0.70, 0.22), 0.0, 0.45),
+    "bay_liner":      ((0.10, 0.11, 0.12), 0.0, 0.80),
 }
 
 
@@ -238,14 +246,51 @@ class Part:
     def box(self, lo, hi, material):
         self.beam(((lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2, lo[2]), ((lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2, hi[2]), hi[0] - lo[0], hi[1] - lo[1], material)
 
-    def ring(self, center, radius, width, thickness, material, seg=SEG):
-        """Flat hoop about the x axis, centered at center."""
-        cx, cy, cz = center
+    def ring(self, center, radius, width, thickness, material, seg=SEG, axis=(1, 0, 0)):
+        """Flat hoop about axis, centered at center."""
+        c = Vector(center)
+        ax = Vector(axis).normalized()
+        ref = Vector((0, 0, 1)) if abs(ax.z) < 0.9 else Vector((1, 0, 0))
+        u = ax.cross(ref).normalized()
+        w = ax.cross(u)
         prof = [(width / 2, radius + thickness), (-width / 2, radius + thickness), (-width / 2, radius), (width / 2, radius)]
         rows = []
-        for (dx, r) in prof + prof[:1]:
-            rows.append([self.bm.verts.new((cx + dx, cy + r * math.cos(2 * math.pi * j / seg), cz + r * math.sin(2 * math.pi * j / seg))) for j in range(seg)])
+        for (d, r) in prof + prof[:1]:
+            rows.append([self.bm.verts.new(c + d * ax + r * (math.cos(2 * math.pi * k / seg) * u + math.sin(2 * math.pi * k / seg) * w)) for k in range(seg)])
         self._outward(self._faces(rows, material))
+
+    def face(self, pts, material, facing):
+        """One flat polygon through pts, wound to face the direction given."""
+        f = self.bm.faces.new([self.bm.verts.new(q) for q in pts])
+        f.material_index = self.mat(material)
+        f.smooth = False
+        f.normal_update()
+        if f.normal.dot(Vector(facing)) < 0:
+            f.normal_flip()
+        return f
+
+    def plate_with_hole(self, center, hole_r, lo, hi, z_top, thickness, material, hole_material, n=32):
+        """Rectangular plate lo..hi (x, y) with a round tunnel through it at center."""
+        cx, cy = center
+        angles = sorted({2 * math.pi * k / n for k in range(n)} | {math.atan2(y - cy, x - cx) % (2 * math.pi) for x in (lo[0], hi[0]) for y in (lo[1], hi[1])})
+
+        def rect(a):
+            ca, sa = math.cos(a), math.sin(a)
+            t = min(((hi[0] - cx) / ca if ca > 1e-9 else (lo[0] - cx) / ca if ca < -1e-9 else 1e9), ((hi[1] - cy) / sa if sa > 1e-9 else (lo[1] - cy) / sa if sa < -1e-9 else 1e9))
+            return cx + t * ca, cy + t * sa
+
+        m = len(angles)
+        for k in range(m):
+            a0, a1 = angles[k], angles[(k + 1) % m]
+            c0 = (cx + hole_r * math.cos(a0), cy + hole_r * math.sin(a0))
+            c1 = (cx + hole_r * math.cos(a1), cy + hole_r * math.sin(a1))
+            r0, r1 = rect(a0), rect(a1)
+            zt, zb = z_top, z_top - thickness
+            self.face([(*c0, zt), (*r0, zt), (*r1, zt), (*c1, zt)], material, (0, 0, 1))
+            self.face([(*c0, zb), (*r0, zb), (*r1, zb), (*c1, zb)], material, (0, 0, -1))
+            am = (a0 + a1) / 2 if a1 > a0 else a0
+            self.face([(*r0, zt), (*r1, zt), (*r1, zb), (*r0, zb)], material, ((r0[0] + r1[0]) / 2 - cx, (r0[1] + r1[1]) / 2 - cy, 0))
+            self.face([(*c0, zt), (*c1, zt), (*c1, zb), (*c0, zb)], hole_material, (-(c0[0] + c1[0]) / 2 + cx, -(c0[1] + c1[1]) / 2 + cy, 0))
 
     def patch(self, surface, u_range, v_range, material, nu=24, nv=12, outward=None):
         """A painted patch: surface(u, v) -> point, skinned over a grid and wound to face outward(point)."""
@@ -342,16 +387,39 @@ class Part:
 # Shapes
 # --------------------------------------------------------------------------
 
-def lower_hull_radius(x):
-    """Radius and center height of the lower hull at station x."""
+def lower_hull_section(x):
+    """Lower hull at station x: (corner radius, half height of the flat side, center height).
+
+    The section is a stadium: two half circles joined by flat sides. It shrinks to a point at the nose and to a round stub at the tail.
+    """
     if x >= LH_NOSE_X - LH_NOSE_LEN:
         t = (x - (LH_NOSE_X - LH_NOSE_LEN)) / LH_NOSE_LEN
-        return LH_R * math.sqrt(max(0.0, 1 - t ** 2.4)), 0.0
+        f = math.sqrt(max(0.0, 1 - t ** 2.4))
+        return LH_W * f, (LH_H - LH_W) * f, 0.0
     if x >= LH_TAPER_X:
-        return LH_R, 0.0
+        return LH_W, LH_H - LH_W, 0.0
     t = (LH_TAPER_X - x) / (LH_TAPER_X - LH_TAIL_X)
     s = t * t * (3 - 2 * t)
-    return LH_R + (LH_TAIL_R - LH_R) * (0.35 * t + 0.65 * s), LH_TAIL_Z * s
+    return LH_W + (LH_TAIL_R - LH_W) * (0.35 * t + 0.65 * s), (LH_H - LH_W) * (1 - s), LH_TAIL_Z * s
+
+
+def lh_point(x, ang, off=0.0):
+    """Point on the lower hull skin at station x and angle ang (0 at the port side, pi/2 at the top), stood off by off."""
+    a, flat, dz = lower_hull_section(x)
+    sn = math.sin(ang)
+    sg = 1 if sn > 1e-9 else -1 if sn < -1e-9 else 0
+    return Vector((x, (a + off) * math.cos(ang), dz + sg * flat + (a + off) * sn))
+
+
+def lh_half_width(x, z):
+    a, flat, dz = lower_hull_section(x)
+    zz = abs(z - dz)
+    return a if zz <= flat else a * math.sqrt(max(0.0, 1 - ((zz - flat) / a) ** 2))
+
+
+def lh_top(y):
+    """Height of the top of the lower hull's parallel section at lateral position y."""
+    return LH_H - LH_W + math.sqrt(LH_W ** 2 - y ** 2)
 
 
 def pod_radius(x):
@@ -368,59 +436,92 @@ def nose_stations(nose_x, length, n, fn):
     out = []
     for i in range(n + 1):
         x = nose_x - length * (1 - math.cos(i / n * math.pi / 2))
-        r = fn(x)
-        out.append((x, *r) if isinstance(r, tuple) else (x, r, 0.0))
+        out.append((x, fn(x), 0.0))
     return out
+
+
+def fixed_thruster(p, center, axis, ring=False):
+    """A small thruster that does not turn in this model: motor, two blades and, optionally, a ring guard."""
+    c = Vector(center)
+    ax = Vector(axis).normalized()
+    ref = Vector((1, 0, 0)) if abs(ax.x) < 0.9 else Vector((0, 0, 1))
+    u = ax.cross(ref).normalized()
+    p.tube(c - 0.10 * ax, c + 0.08 * ax, 0.038, "hub_gray", seg=14)
+    wd = (math.cos(math.radians(55)) * ax + math.sin(math.radians(55)) * ax.cross(u)).normalized()
+    for sg in (1, -1):
+        p.beam(c + 0.095 * ax + sg * 0.01 * u, c + 0.095 * ax + sg * (TUNNEL_R - 0.015) * u, 0.04, 0.005, "propeller", width_dir=sg * wd)
+    p.tube(c + 0.08 * ax, c + 0.115 * ax, 0.02, "propeller", seg=12)
+    if ring:
+        p.ring(c + 0.095 * ax, TUNNEL_R, 0.045, 0.004, "aluminum", seg=32, axis=ax)
 
 
 def build_hull():
     p = Part("abe_hull")
 
     # ---- lower hull ----
-    st = nose_stations(LH_NOSE_X, LH_NOSE_LEN, 14, lower_hull_radius)
-    st += [(x, *lower_hull_radius(x)) for x in (0.4, 0.0, -0.3, LH_TAPER_X)]
-    n_tail = 14
-    st += [(LH_TAPER_X + (LH_TAIL_X - LH_TAPER_X) * i / n_tail, *lower_hull_radius(LH_TAPER_X + (LH_TAIL_X - LH_TAPER_X) * i / n_tail)) for i in range(1, n_tail + 1)]
-    mats = []
-    for i in range(len(st) - 1):
-        xm = (st[i][0] + st[i + 1][0]) / 2
-        if xm > LH_NOSE_X - LH_DOME_LEN:
-            mats.append("nose_dome")
-        elif xm < LH_TAIL_X + 0.13:
-            mats.append("hub_gray")
+    xs = [LH_NOSE_X - LH_NOSE_LEN * (1 - math.cos(i / 14 * math.pi / 2)) for i in range(15)]
+    xs += [0.6, BAY_X0, BAY_X1, LH_TAPER_X]
+    xs += [LH_TAPER_X + (LH_TAIL_X - LH_TAPER_X) * i / 14 for i in range(1, 15)]
+    rows = []
+    for x in xs:
+        if lower_hull_section(x)[0] < 1e-9:
+            rows.append([p.bm.verts.new(lh_point(x, 0.0))] * SEG)
         else:
-            mats.append("hull_paint")
-    p.revolve(st, "hull_paint", materials=mats)
+            rows.append([p.bm.verts.new(lh_point(x, 2 * math.pi * j / SEG)) for j in range(SEG)])
+    # The bay is open on both sides, from the widest point of the section down to the keel fairing.
+    half = SEG // 2
+    bay_open = set(range(SEG - BAY_J, SEG)) | set(range(half, half + BAY_J))
+    faces = []
+    for i in range(len(xs) - 1):
+        xm = (xs[i] + xs[i + 1]) / 2
+        mat = "nose_dome" if xm > LH_NOSE_X - LH_DOME_LEN else "hub_gray" if xm < LH_TAIL_X + 0.13 else "hull_paint"
+        mi = p.mat(mat)
+        in_bay = BAY_X1 < xm < BAY_X0
+        for j in range(SEG):
+            if in_bay and j in bay_open:
+                continue
+            q = (rows[i][j], rows[i][(j + 1) % SEG], rows[i + 1][(j + 1) % SEG], rows[i + 1][j])
+            q = [v for k, v in enumerate(q) if v not in q[:k]]
+            if len(q) < 3:
+                continue
+            f = p.bm.faces.new(q)
+            f.material_index = mi
+            f.smooth = True
+            faces.append(f)
+    faces.append(p.cap(rows[-1], "hub_gray"))
+    p._outward(faces)
 
-    def lh_surface(off):
-        def s(x, ang):
-            r, dz = lower_hull_radius(x)
-            return Vector((x, (r + off) * math.cos(ang), dz + (r + off) * math.sin(ang)))
-        return s
+    # Inside the bay: a bulkhead at each end, a deck above, a floor below and two housings running fore and aft.
+    a_low = 2 * math.pi * (SEG - BAY_J) / SEG
+    z_low = lh_point(0.0, a_low).z
+    y_low = lh_point(0.0, a_low).y
+    for xb, facing in ((BAY_X0, (-1, 0, 0)), (BAY_X1, (1, 0, 0))):
+        p.face([lh_point(xb, 2 * math.pi * j / SEG, -0.001) for j in range(SEG)], "bay_liner", facing)
+    p.face([(BAY_X0, LH_W, 0.0), (BAY_X0, -LH_W, 0.0), (BAY_X1, -LH_W, 0.0), (BAY_X1, LH_W, 0.0)], "bay_liner", (0, 0, -1))
+    p.face([(BAY_X0, y_low, z_low), (BAY_X0, -y_low, z_low), (BAY_X1, -y_low, z_low), (BAY_X1, y_low, z_low)], "bay_liner", (0, 0, 1))
+    for sgn in (1, -1):
+        p.tube((BAY_X0, sgn * 0.092, -0.115), (BAY_X1, sgn * 0.092, -0.115), 0.082, "housing", seg=24)
+        # White frames across the opening.
+        for xf in (BAY_X0 - 0.10, BAY_X1 + 0.10):
+            p.beam((xf, sgn * (y_low - 0.004), z_low + 0.004), (xf, sgn * (LH_W - 0.012), 0.0), 0.035, 0.02, "hull_paint")
 
     def lh_out(c):
-        return Vector((0, c.y, c.z - lower_hull_radius(c.x)[1]))
+        return Vector((0, c.y, c.z - lower_hull_section(c.x)[2]))
 
     # Keel fairing: the tan strip along the bottom.
-    p.patch(lh_surface(SKIN), (1.02, -0.62), (math.radians(-128), math.radians(-52)), "keel_fairing", nu=30, nv=10, outward=lh_out)
-    # Open bay amidships, seen as a dark recess on each side.
-    for sgn in (1, -1):
-        a0, a1 = (math.radians(-62), math.radians(-8)) if sgn > 0 else (math.radians(188), math.radians(242))
-        p.patch(lh_surface(SKIN * 1.5), (0.20, -0.22), (a0, a1), "black_trim", nu=8, nv=8, outward=lh_out)
+    p.patch(lambda u, v: lh_point(u, v, SKIN), (1.02, -0.62), (math.radians(-128), math.radians(-52)), "keel_fairing", nu=30, nv=10, outward=lh_out)
 
-    # Lettering on both sides of the lower hull.
-    def lh_text_place(sgn, x0, ang0):
+    # Lettering on the flat sides of the lower hull.
+    def lh_text_place(sgn, x0, z0):
         def place(s, t):
-            # s runs toward the stern on the port side and toward the bow... the text must read left to right from outside.
-            x = x0 - sgn * s
-            ang = ang0 + t / LH_R
-            r, dz = lower_hull_radius(x)
-            return Vector((x, sgn * (r + SKIN) * math.cos(ang), dz + (r + SKIN) * math.sin(ang)))
+            x = x0 - sgn * s    # read left to right from outside on either side
+            z = z0 + t
+            return Vector((x, sgn * (lh_half_width(x, z) + SKIN), z))
         return place
 
     for sgn in (1, -1):   # +1 port, -1 starboard
-        p.text("ABE", SERIF_BOLD, 0.17, lh_text_place(sgn, 0.78, math.radians(14)), "black_trim", lh_out)
-        p.text("WHOI • NSF", SERIF_BOLD, 0.075, lh_text_place(sgn, 0.76, math.radians(-22)), "black_trim", lh_out)
+        p.text("ABE", SERIF_BOLD, 0.17, lh_text_place(sgn, 0.66, 0.085), "black_trim", lh_out)
+        p.text("WHOI • NSF", SERIF_BOLD, 0.07, lh_text_place(sgn, 0.66, -0.07), "black_trim", lh_out)
 
     # ---- upper pods ----
     for sgn in (1, -1):
@@ -454,56 +555,80 @@ def build_hull():
             return Vector((x, cy + sgn * r * math.cos(ang), POD_Z + r * math.sin(ang)))
         p.patch(roundel, (0.0, 0.06), (0.0, 2 * math.pi), "marking_yellow", nu=3, nv=24, outward=pod_out)
 
-        # Strobe and antenna stub on top.
-        p.tube((0.45, cy, POD_Z + pod_radius(0.45) - 0.01), (0.45, cy, POD_Z + pod_radius(0.45) + 0.07), 0.018, "hub_gray", seg=12)
-        p.tube((0.45, cy, POD_Z + pod_radius(0.45) + 0.07), (0.45, cy, POD_Z + pod_radius(0.45) + 0.11), 0.022, "marking_white", seg=12)
+        # Strobe on top.
+        top = POD_Z + pod_radius(0.45)
+        p.tube((0.45, cy, top - 0.01), (0.45, cy, top + 0.07), 0.018, "hub_gray", seg=12)
+        p.tube((0.45, cy, top + 0.07), (0.45, cy, top + 0.11), 0.022, "marking_white", seg=12)
+    # Whip antenna on the starboard pod.
+    p.tube((0.66, -POD_Y, POD_Z + pod_radius(0.66) - 0.01), (0.66, -POD_Y, POD_Z + pod_radius(0.66) + 0.42), 0.006, "black_trim", seg=8)
 
-    # ---- bridge plate between the pods, with the vertical thruster tunnel ----
-    half = POD_Y - 0.12
-    p.box((BRIDGE_X0, -half, POD_Z - 0.03 - BRIDGE_T), (BRIDGE_X1, half, POD_Z - 0.03), "hull_paint")
-    for zz, up in ((POD_Z - 0.03 + SKIN, 1), (POD_Z - 0.03 - BRIDGE_T - SKIN, -1)):
-        def disk(u, v, zz=zz):
-            return Vector((TUNNEL_X + u * math.cos(v), u * math.sin(v), zz))
-        p.patch(disk, (0.0, TUNNEL_R), (0.0, 2 * math.pi), "black_trim", nu=2, nv=28, outward=lambda c, up=up: Vector((0, 0, up)))
+    # ---- bridge plate between the pods, with the two vertical thrusters in their tunnels ----
+    half_w = POD_Y - 0.12
+    plate_top = POD_Z - 0.03
+    spans = ((0.0, BRIDGE_X1), (BRIDGE_X0, 0.0))
+    for (x0, x1), tx in zip(spans, TUNNEL_XS):
+        p.plate_with_hole((tx, 0.0), TUNNEL_R, (x0, -half_w), (x1, half_w), plate_top, BRIDGE_T, "hull_paint", "black_trim")
+        fixed_thruster(p, (tx, 0.0, plate_top - BRIDGE_T - 0.06), (0, 0, 1))
+        p.tube((tx, -TUNNEL_R - 0.01, plate_top - BRIDGE_T - 0.01), (tx, TUNNEL_R + 0.01, plate_top - BRIDGE_T - 0.01), 0.009, "aluminum", seg=8)
 
     # ---- struts ----
+    strut_y = {}
     for sgn in (1, -1):
         for x in (STRUT_FWD_X, STRUT_AFT_X):
-            foot = (x, sgn * STRUT_FOOT_Y, math.sqrt(LH_R ** 2 - STRUT_FOOT_Y ** 2) - 0.02)
-            head_y = sgn * (POD_Y - 0.10)
-            head = (x, head_y, POD_Z - math.sqrt(max(0.0, pod_radius(x) ** 2 - 0.10 ** 2)) + 0.02)
-            p.beam(foot, head, STRUT_W, STRUT_T, "aluminum", width_dir=(1, 0, 0), bands=((0.42, 0.62, "black_trim"),))
+            foot = Vector((x, sgn * STRUT_FOOT_Y, lh_top(STRUT_FOOT_Y) - 0.02))
+            head = Vector((x, sgn * (POD_Y - 0.10), POD_Z - math.sqrt(max(0.0, pod_radius(x) ** 2 - 0.10 ** 2)) + 0.02))
+            p.beam(foot, head, STRUT_W, STRUT_T, "aluminum", width_dir=(1, 0, 0), bands=((0.52, 0.72, "black_trim"),))
+            strut_y[x] = abs(foot.lerp(head, (LATERAL_Z - foot.z) / (head.z - foot.z)).y)
         # Diagonal brace: from the lower hull forward, up and aft to the pod.
-        p.tube((0.30, sgn * 0.09, LH_R - 0.03), (-0.62, sgn * (POD_Y - 0.08), POD_Z - pod_radius(-0.62) + 0.03), BRACE_R, "aluminum")
+        p.tube((0.30, sgn * 0.09, lh_top(0.09) - 0.03), (-0.62, sgn * (POD_Y - 0.08), POD_Z - pod_radius(-0.62) + 0.03), BRACE_R, "aluminum")
     # Center post up to the bridge plate.
-    p.tube((0.0, 0.0, LH_R - 0.02), (0.0, 0.0, POD_Z - 0.03 - BRIDGE_T + 0.005), POST_R, "aluminum", seg=20)
+    p.tube((0.0, 0.0, LH_H - 0.02), (0.0, 0.0, plate_top - BRIDGE_T + 0.005), POST_R, "aluminum", seg=20)
 
-    # ---- ring guards ----
+    # ---- lateral thrusters, each on a cross bar between a pair of main struts ----
+    for x in (STRUT_FWD_X, STRUT_AFT_X):
+        p.tube((x, -strut_y[x], LATERAL_Z), (x, strut_y[x], LATERAL_Z), 0.012, "aluminum", seg=10)
+        fixed_thruster(p, (x, 0.0, LATERAL_Z), (0, 1, 0), ring=True)
+        for a in (math.radians(90), math.radians(210), math.radians(330)):
+            p.tube((x, 0.095, LATERAL_Z), (x + TUNNEL_R * math.cos(a), 0.095, LATERAL_Z + TUNNEL_R * math.sin(a)), 0.006, "aluminum", seg=6)
+
+    # ---- lifting bail: an arch over the bridge plate ----
+    bail_top = POD_Z + POD_R + 0.16
+    for sgn in (1, -1):
+        p.tube((0.0, sgn * 0.15, plate_top - 0.005), (0.0, sgn * 0.07, bail_top), 0.02, "aluminum", seg=12)
+    p.tube((0.0, -0.085, bail_top), (0.0, 0.085, bail_top), 0.02, "aluminum", seg=12)
+    p.ring((0.0, 0.0, bail_top + 0.05), 0.035, 0.016, 0.014, "aluminum", seg=20)
+
+    # ---- ring guards around the three main propellers ----
     props = {}
 
-    def guard(name, cx, cy, cz, body):
-        part_center = (cx - PROP_HUB_LEN / 2, cy, cz)
-        p.ring(part_center, RING_R, RING_W, RING_T, "aluminum")
+    def guard(name, part_name, axis, cx, cy, cz, body_point):
+        ring_center = (cx - PROP_HUB_LEN / 2, cy, cz)
+        p.ring(ring_center, RING_R, RING_W, RING_T, "aluminum")
         xr = cx + RING_STAY_LEN
-        rb, bz = body(xr)
         for k in range(4):
             a = math.pi / 4 + math.pi / 2 * k
             ca, sa = math.cos(a), math.sin(a)
-            p_ring = (part_center[0], cy + (RING_R + RING_T / 2) * ca, cz + (RING_R + RING_T / 2) * sa)
-            p_body = (xr, cy + (rb - 0.012) * ca, bz + (rb - 0.012) * sa)
-            p.beam(p_body, p_ring, 0.032, 0.005, "aluminum", width_dir=(0, -sa, ca))
-        props[name] = {"xyz": [round(cx, 4), round(cy, 4), round(cz, 4)]}
+            p_ring = (ring_center[0], cy + (RING_R + RING_T / 2) * ca, cz + (RING_R + RING_T / 2) * sa)
+            p.beam(body_point(xr, a), p_ring, 0.032, 0.005, "aluminum", width_dir=(0, -sa, ca))
+        props[name] = {"part": part_name, "xyz": [round(cx, 4), round(cy, 4), round(cz, 4)], "axis": axis}
 
-    guard("lower", LH_TAIL_X, 0.0, LH_TAIL_Z, lower_hull_radius)
-    guard("port", POD_TAIL_X, POD_Y, POD_Z, lambda x: (pod_radius(x), POD_Z))
-    guard("starboard", POD_TAIL_X, -POD_Y, POD_Z, lambda x: (pod_radius(x), POD_Z))
+    def pod_point(cy):
+        return lambda x, a: Vector((x, cy + (pod_radius(x) - 0.012) * math.cos(a), POD_Z + (pod_radius(x) - 0.012) * math.sin(a)))
+
+    # A clockwise propeller drives ahead turning about +x, a counterclockwise one about -x, so a positive joint velocity is always ahead.
+    guard("lower", "abe_propeller_cw", [1, 0, 0], LH_TAIL_X, 0.0, LH_TAIL_Z, lambda x, a: lh_point(x, a, -0.012))
+    guard("port", "abe_propeller_ccw", [-1, 0, 0], POD_TAIL_X, POD_Y, POD_Z, pod_point(POD_Y))
+    guard("starboard", "abe_propeller_cw", [1, 0, 0], POD_TAIL_X, -POD_Y, POD_Z, pod_point(-POD_Y))
 
     return p.finish(), props
 
 
-def build_propeller():
-    """Two-bladed propeller. Datum: on the spin axis, in the forward face of the hub. Thrust is toward +x; the hub and spinner extend aft."""
-    p = Part("abe_propeller")
+def build_propeller(name, hand):
+    """Two-bladed propeller. Datum: on the spin axis, in the forward face of the hub; the hub and spinner extend aft.
+
+    hand +1 is clockwise seen from astern (right-handed): turning positively about +x it drives ahead. hand -1 is its mirror image.
+    """
+    p = Part(name)
     L = PROP_HUB_LEN
     p.revolve([(0.0, PROP_HUB_R, 0.0), (-L, PROP_HUB_R, 0.0), (-L - 0.02, PROP_HUB_R * 0.8, 0.0), (-L - 0.04, PROP_HUB_R * 0.45, 0.0), (-L - 0.05, 0.0, 0.0)], "propeller", seg=20)
 
@@ -525,16 +650,14 @@ def build_propeller():
                 a = 2 * math.pi * j / (2 * n_c)
                 u = 0.5 * chord * math.cos(a)          # along the chord
                 w = 0.5 * thick * math.sin(a)          # through the thickness
-                # Blade along +z; tangential direction is +y. Right-handed: positive rotation about +x pushes water aft.
-                y = u * math.cos(beta) - w * math.sin(beta)
+                # Blade along +z. Turning positively about +x it moves toward -y; with this sign the clockwise blade's face then pushes water aft.
+                y = -hand * (u * math.cos(beta) - w * math.sin(beta))
                 x = -L / 2 + u * math.sin(beta) + w * math.cos(beta)
                 row.append(p.bm.verts.new(rot @ Vector((x, y, r))))
             rows.append(row)
-        p._faces(rows, "propeller")
-        p.cap(rows[0], "propeller", flip=True)
-        p.cap(rows[-1], "propeller")
-    p.bm.normal_update()
-    bmesh.ops.recalc_face_normals(p.bm, faces=p.bm.faces[:])
+        faces = p._faces(rows, "propeller")
+        faces += [p.cap(rows[0], "propeller", flip=True), p.cap(rows[-1], "propeller")]
+        p._outward(faces)
     return p.finish()
 
 
@@ -567,21 +690,23 @@ def main():
     scene.unit_settings.scale_length = 1.0
 
     hull, props = build_hull()
-    prop = build_propeller()
+    prop_cw = build_propeller("abe_propeller_cw", 1)
+    prop_ccw = build_propeller("abe_propeller_ccw", -1)
 
     os.makedirs(MESH_DIR, exist_ok=True)
     os.makedirs(CONFIG_DIR, exist_ok=True)
     export(hull, os.path.join(MESH_DIR, "abe_hull_visual.glb"))
-    export(prop, os.path.join(MESH_DIR, "abe_propeller_visual.glb"))
+    export(prop_cw, os.path.join(MESH_DIR, "abe_propeller_cw_visual.glb"))
+    export(prop_ccw, os.path.join(MESH_DIR, "abe_propeller_ccw_visual.glb"))
 
     with open(os.path.join(CONFIG_DIR, "propellers.yaml"), "w") as f:
-        f.write("# Generated by blender/abe/build_abe.py. Do not edit. Propeller datum positions in base_link, meters.\n")
+        f.write("# Generated by blender/abe/build_abe.py. Do not edit. Which propeller part sits where: datum position in base_link (meters) and the joint axis for which positive rotation drives ahead.\n")
         json.dump(props, f, indent=2)
         f.write("\n")
 
     for name, d in props.items():
         print("PROP", name, d)
-    for o in (hull, prop):
+    for o in (hull, prop_cw, prop_ccw):
         dims = o.dimensions
         print("PART", o.name, "tris", sum(len(pl.vertices) - 2 for pl in o.data.polygons), "size(blender xyz)", [round(v, 3) for v in dims])
     bpy.ops.wm.save_as_mainfile(filepath=os.path.join(HERE, "abe.blend"))

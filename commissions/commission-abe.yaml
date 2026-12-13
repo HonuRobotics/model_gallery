@@ -1,4 +1,4 @@
-# ABE, the Autonomous Benthic Explorer (Woods Hole Oceanographic Institution, in service 1994 to 2010). Visual model only: two parts, the hull (everything that does not move) and one propeller, used three times.
+# ABE, the Autonomous Benthic Explorer (Woods Hole Oceanographic Institution, in service 1994 to 2010). Visual model only: three parts, the hull (everything that does not move) and a propeller in each hand.
 #
 # Unlike a vendor part, ABE has no public CAD and no dimensioned drawing. The published figures fix the scale; the proportions inside it are scaled from the photographs and say so.
 
@@ -38,13 +38,13 @@ parts:
       - "docs/abe/reference/abe_recovery_bow.jpg: recovery, seen from off the port bow and above. Shows the pod noses, the plate between the pods with the vertical thruster tunnel, the nose dome and how far the lower hull reaches ahead of the pods"
       - "docs/abe/reference/abe_recovery_bow_small.jpg: the same moment, wider crop"
     forwardFeature: "the blunt, rounded ends of the three bodies are the bow; the propellers are at the stern. Forward points from the propellers toward the nose dome of the lower hull"
-    visualRequirement: "viewed from 3 m and beyond; a person who knows ABE must recognize it at a glance. Three bodies, the strut frame and the three ring guards carry that. Fasteners, cables, the lifting bail, the descent weights and the instruments are left out"
-    materials: "upper pods: non-metal, gloss red paint. Lower hull and the plate between the pods: non-metal, white paint. Keel fairing along the bottom of the lower hull: non-metal, tan. Struts, braces, center post, ring guards and their stays: metal, bare aluminum. Bands on the four main struts, the open bay, the thruster tunnel and the hull lettering: non-metal, black. Tail cones: non-metal, gray. Nose dome: non-metal, pale blue-green, opaque. Pod lettering: non-metal, white. No textures: every property is a factor and the lettering is geometry"
-    openings: "none modeled. The open bay amidships and the vertical thruster tunnel are dark patches on the surface, not holes"
+    visualRequirement: "viewed from 3 m and beyond; a person who knows ABE must recognize it at a glance. Three bodies, the strut frame and the three ring guards carry that. The lifting bail, a whip antenna and the vertical and lateral thrusters are included as fixed geometry. Fasteners, cables, the descent weights, the fittings under the bay and the instruments are left out"
+    materials: "upper pods: non-metal, gloss red paint. Lower hull, the frames across its open bay and the plate between the pods: non-metal, white paint. Housings inside the bay: non-metal, yellow-green. Bay lining: non-metal, dark gray. Keel fairing along the bottom of the lower hull: non-metal, tan. Struts, braces, center post, ring guards and their stays: metal, bare aluminum. Bands on the four main struts, the thruster tunnel walls, the whip antenna, the small thrusters' blades and the hull lettering: non-metal, black. Tail cones and small thruster motors: non-metal, gray. Nose dome: non-metal, pale blue-green, opaque. Pod lettering: non-metal, white. No textures: every property is a factor and the lettering is geometry"
+    openings: "the bay amidships in the lower hull is open on both sides, with two housings visible inside; two vertical thruster tunnels pass through the plate between the pods"
     priorities: "1. overall shape and proportions. 2. color. 3. the lettering: ABE and WHOI NSF on the lower hull, NCC 1701/B on the pods. 4. strut and ring guard detail"
-    notes: "Includes everything that does not move: three bodies, struts, plate, ring guards. The three propellers are the separate part abe_propeller; their positions are written by the build script to abe_description/config/propellers.yaml. Scale: pod diameter 0.533 m and pod length 2.13 m are the published design figures; pod spacing, pod height above the lower hull, the lower hull's length and radius, the ring guard diameter and the strut layout are scaled from the photographs against those. The lower hull is modeled round; the photographs suggest the built fairing is deeper than it is wide. Only the three main propulsors are modeled; the vertical and lateral thrusters between the bodies are not."
+    notes: "Includes everything that does not move in this model: three bodies, struts, plate, ring guards, lifting bail, and the two vertical and two lateral thrusters with their blades. The three main propellers are the separate parts abe_propeller_cw and abe_propeller_ccw; which sits where is written by the build script to abe_description/config/propellers.yaml. Scale: pod diameter 0.533 m and pod length 2.13 m are the published design figures; pod spacing, pod height above the lower hull, the lower hull's length and radius, the ring guard diameter and the strut layout are scaled from the photographs against those. The lower hull is slab-sided and deeper than it is wide, as the photographs show; its width and height are scaled from them. The sources place the vertical and lateral thrusters in the protected space between the three bodies without saying where: the verticals are put in tunnels through the plate, fore and aft of the center post, and the laterals between each pair of main struts. Those positions, the housings in the bay and the lifting bail are plausible, not sourced. gltf-check's Units rule fails on this part and is left failing: it wants the cited dimension to equal a bounding-box extent, and no published figure for ABE is an extent of the hull part."
 
-  abe_propeller:
+  abe_propeller_cw:
     partRole: component
     datumPoint: "on the spin axis, in the plane of the forward face of the hub, where the hub mates to the tail cone of a body"
     source: "original geometry generated by blender/abe/build_abe.py"
@@ -55,8 +55,25 @@ parts:
     referenceImages:
       - "docs/abe/reference/abe_hanging_starboard_quarter.jpg: the three propellers inside their ring guards"
     forwardFeature: "the direction of thrust in forward operation, along the spin axis; the hub and spinner extend aft of the datum"
-    visualRequirement: "viewed from 3 m and beyond; two blades, a model airplane propeller in outline"
+    visualRequirement: "viewed from 3 m and beyond; two blades, a model airplane propeller in outline, handedness recognizable"
     materials: "propeller, hub and spinner: non-metal, black"
     openings: "none"
-    priorities: "1. two blades and their outline. 2. color"
-    notes: "A two-blade model airplane propeller, right-handed: positive rotation about the forward axis drives the vehicle ahead. Used at all three positions; whether the built vehicle mixed handedness is not known. Blade outline and pitch (0.25 m) are plausible values, not measured."
+    priorities: "1. two blades and their outline. 2. handedness. 3. color"
+    notes: "A two-blade model airplane propeller. Clockwise seen from astern (right-handed): turning positively about the forward axis it drives the vehicle ahead. Fitted to the lower hull and the starboard pod. The pod propellers counter-rotate; which pod carries which hand, and the hand of the lower propeller, are choices made here and not sourced. Blade outline and pitch (0.25 m) are plausible values, not measured. Same datum and geometry as abe_propeller_ccw, mirrored."
+
+  abe_propeller_ccw:
+    partRole: component
+    datumPoint: "on the spin axis, in the plane of the forward face of the hub, where the hub mates to the tail cone of a body"
+    source: "original geometry generated by blender/abe/build_abe.py"
+    dimensionSource: "https://archive.org/details/propulsionoptimi00wood"
+    nominalDimension: "diameter 0.457 m"
+    dimensionTolerance: 0.005           # meters
+
+    referenceImages:
+      - "docs/abe/reference/abe_hanging_starboard_quarter.jpg: the three propellers inside their ring guards"
+    forwardFeature: "the direction of thrust in forward operation, along the spin axis; the hub and spinner extend aft of the datum"
+    visualRequirement: "viewed from 3 m and beyond; two blades, a model airplane propeller in outline, handedness recognizable"
+    materials: "propeller, hub and spinner: non-metal, black"
+    openings: "none"
+    priorities: "1. two blades and their outline. 2. handedness. 3. color"
+    notes: "A two-blade model airplane propeller. Counterclockwise seen from astern (left-handed): the mirror image of abe_propeller_cw, driving ahead when it turns negatively about the forward axis. Fitted to the port pod. The pod propellers counter-rotate; which pod carries which hand, and the hand of the lower propeller, are choices made here and not sourced. Blade outline and pitch (0.25 m) are plausible values, not measured. Same datum and geometry as abe_propeller_cw, mirrored."

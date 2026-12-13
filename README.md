@@ -24,8 +24,9 @@ On the host, with Blender 5.3 on the path:
 ```bash
 blender --background --factory-startup --python blender/abe/build_abe.py
 cd abe_description/meshes
-gltf-manifest ../../commissions/commission-abe.yaml abe_hull_visual.glb
-gltf-manifest ../../commissions/commission-abe.yaml abe_propeller_visual.glb
+for part in abe_hull abe_propeller_cw abe_propeller_ccw; do
+  gltf-manifest ../../commissions/commission-abe.yaml ${part}_visual.glb
+done
 ```
 
 The script also writes `blender/abe/abe.blend`, which is not tracked, for looking at the result in Blender. `gltf-manifest` and `gltf-check` come from [gltf-robotics](https://github.com/HonuRobotics/gltf-robotics).

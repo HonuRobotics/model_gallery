@@ -25,6 +25,8 @@ VIEWS = {
     "front": ((7.5, 0.0, 0.5), (0.0, 0.0, 0.5), 60),
     "top": ((0.0, 0.0, 8.5), (0.0, 0.0, 0.5), 60),
     "stern_closeup": ((-2.6, -1.3, 1.5), (-1.0, 0.0, 0.6), 40),
+    "bay_closeup": ((0.9, -2.6, -0.5), (0.0, 0.0, 0.3), 45),
+    "above_port_quarter": ((-3.0, 3.2, 3.6), (0.0, 0.0, 0.6), 50),
 }
 
 
@@ -40,7 +42,7 @@ def main():
     with open(os.path.join(REPO, "abe_description", "config", "propellers.yaml")) as f:
         props = json.loads("".join(line for line in f if not line.startswith("#")))
     for i, (name, d) in enumerate(props.items()):
-        bpy.ops.import_scene.gltf(filepath=os.path.join(MESH, "abe_propeller_visual.glb"))
+        bpy.ops.import_scene.gltf(filepath=os.path.join(MESH, d["part"] + "_visual.glb"))
         obj = bpy.context.selected_objects[0]
         obj.location = B(*d["xyz"])
         obj.rotation_mode = "XYZ"
