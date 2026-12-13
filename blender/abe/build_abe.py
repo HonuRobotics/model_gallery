@@ -76,9 +76,13 @@ BRACE_R = 0.028        # the diagonal braces
 BRIDGE_X0, BRIDGE_X1 = -0.48, 0.50   # the plate between the pods
 BRIDGE_T = 0.035
 TUNNEL_XS, TUNNEL_R = (0.26, -0.24), 0.11   # the two vertical thruster tunnels through the plate
-LATERAL_Z = 0.62       # height of the two lateral thrusters, which sit between the main struts
 BAY_X0, BAY_X1 = 0.24, -0.20         # the open bay amidships in the lower hull
 BAY_J = 7              # how many segments down from the widest point the bay opening reaches
+
+SEAM_W = 0.007         # width of a seam between skin panels
+SEAM_OFF = 0.002       # seams stand off the skin by this much, under the lettering
+LH_SEAMS = (0.95, 0.42, -0.42)       # stations of the joints around the lower hull
+POD_SEAMS = (0.28, -0.45)            # stations of the joints around each pod
 
 SKIN = 0.004           # how far a painted patch stands off the surface under it
 
@@ -101,6 +105,7 @@ MATERIALS = {
     "propeller":      ((0.04, 0.04, 0.04), 0.0, 0.40),
     "housing":        ((0.66, 0.70, 0.22), 0.0, 0.45),
     "bay_liner":      ((0.10, 0.11, 0.12), 0.0, 0.80),
+    "seam":           ((0.16, 0.15, 0.15), 0.0, 0.70),
 }
 
 
@@ -440,8 +445,8 @@ def nose_stations(nose_x, length, n, fn):
     return out
 
 
-def fixed_thruster(p, center, axis, ring=False):
-    """A small thruster that does not turn in this model: motor, two blades and, optionally, a ring guard."""
+def fixed_thruster(p, center, axis):
+    """A small thruster that does not turn in this model: a motor and two blades."""
     c = Vector(center)
     ax = Vector(axis).normalized()
     ref = Vector((1, 0, 0)) if abs(ax.x) < 0.9 else Vector((0, 0, 1))
@@ -451,8 +456,6 @@ def fixed_thruster(p, center, axis, ring=False):
     for sg in (1, -1):
         p.beam(c + 0.095 * ax + sg * 0.01 * u, c + 0.095 * ax + sg * (TUNNEL_R - 0.015) * u, 0.04, 0.005, "propeller", width_dir=sg * wd)
     p.tube(c + 0.08 * ax, c + 0.115 * ax, 0.02, "propeller", seg=12)
-    if ring:
-        p.ring(c + 0.095 * ax, TUNNEL_R, 0.045, 0.004, "aluminum", seg=32, axis=ax)
 
 
 def build_hull():
@@ -511,6 +514,10 @@ def build_hull():
     # Keel fairing: the tan strip along the bottom.
     p.patch(lambda u, v: lh_point(u, v, SKIN), (1.02, -0.62), (math.radians(-128), math.radians(-52)), "keel_fairing", nu=30, nv=10, outward=lh_out)
 
+    # Seams where the bolted skin panels meet: joints around the hull.
+    for xs_ in LH_SEAMS:
+        p.patch(lambda u, v: lh_point(u, v, SEAM_OFF), (xs_ + SEAM_W / 2, xs_ - SEAM_W / 2), (0.0, 2 * math.pi), "seam", nu=1, nv=SEG, outward=lh_out)
+
     # Lettering on the flat sides of the lower hull.
     def lh_text_place(sgn, x0, z0):
         def place(s, t):
@@ -555,6 +562,16 @@ def build_hull():
             return Vector((x, cy + sgn * r * math.cos(ang), POD_Z + r * math.sin(ang)))
         p.patch(roundel, (0.0, 0.06), (0.0, 2 * math.pi), "marking_yellow", nu=3, nv=24, outward=pod_out)
 
+        # Seams where the skin panels meet: joints around the pod, and one along each side at mid height.
+        def pod_skin(u, v, cy=cy):
+            r = pod_radius(u) + SEAM_OFF
+            return Vector((u, cy + r * math.cos(v), POD_Z + r * math.sin(v)))
+        for xs_ in POD_SEAMS:
+            p.patch(pod_skin, (xs_ + SEAM_W / 2, xs_ - SEAM_W / 2), (0.0, 2 * math.pi), "seam", nu=1, nv=SEG, outward=pod_out)
+        for a0 in (0.0, math.pi):
+            da = SEAM_W / 2 / POD_R
+            p.patch(pod_skin, (POD_NOSE_X - 0.03, POD_TAIL_X + 0.14), (a0 - da, a0 + da), "seam", nu=40, nv=1, outward=pod_out)
+
         # Strobe on top.
         top = POD_Z + pod_radius(0.45)
         p.tube((0.45, cy, top - 0.01), (0.45, cy, top + 0.07), 0.018, "hub_gray", seg=12)
@@ -572,24 +589,15 @@ def build_hull():
         p.tube((tx, -TUNNEL_R - 0.01, plate_top - BRIDGE_T - 0.01), (tx, TUNNEL_R + 0.01, plate_top - BRIDGE_T - 0.01), 0.009, "aluminum", seg=8)
 
     # ---- struts ----
-    strut_y = {}
     for sgn in (1, -1):
         for x in (STRUT_FWD_X, STRUT_AFT_X):
             foot = Vector((x, sgn * STRUT_FOOT_Y, lh_top(STRUT_FOOT_Y) - 0.02))
             head = Vector((x, sgn * (POD_Y - 0.10), POD_Z - math.sqrt(max(0.0, pod_radius(x) ** 2 - 0.10 ** 2)) + 0.02))
             p.beam(foot, head, STRUT_W, STRUT_T, "aluminum", width_dir=(1, 0, 0), bands=((0.52, 0.72, "black_trim"),))
-            strut_y[x] = abs(foot.lerp(head, (LATERAL_Z - foot.z) / (head.z - foot.z)).y)
         # Diagonal brace: from the lower hull forward, up and aft to the pod.
         p.tube((0.30, sgn * 0.09, lh_top(0.09) - 0.03), (-0.62, sgn * (POD_Y - 0.08), POD_Z - pod_radius(-0.62) + 0.03), BRACE_R, "aluminum")
     # Center post up to the bridge plate.
     p.tube((0.0, 0.0, LH_H - 0.02), (0.0, 0.0, plate_top - BRIDGE_T + 0.005), POST_R, "aluminum", seg=20)
-
-    # ---- lateral thrusters, each on a cross bar between a pair of main struts ----
-    for x in (STRUT_FWD_X, STRUT_AFT_X):
-        p.tube((x, -strut_y[x], LATERAL_Z), (x, strut_y[x], LATERAL_Z), 0.012, "aluminum", seg=10)
-        fixed_thruster(p, (x, 0.0, LATERAL_Z), (0, 1, 0), ring=True)
-        for a in (math.radians(90), math.radians(210), math.radians(330)):
-            p.tube((x, 0.095, LATERAL_Z), (x + TUNNEL_R * math.cos(a), 0.095, LATERAL_Z + TUNNEL_R * math.sin(a)), 0.006, "aluminum", seg=6)
 
     # ---- lifting bail: an arch over the bridge plate ----
     bail_top = POD_Z + POD_R + 0.16
